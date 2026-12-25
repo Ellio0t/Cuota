@@ -1,0 +1,587 @@
+{
+  "entities": {
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Recurring subscription entry belonging to a single authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owning Firebase Auth user."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60,
+          "minLength": 1,
+          "description": "Display name of the subscription service."
+        },
+        "serviceKey": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]*$",
+          "description": "Catalog identifier for built-in crisp SVG brand logos."
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional domain name used to resolve real brand favicon logo."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "entertainment",
+            "productivity",
+            "design",
+            "cloud",
+            "music",
+            "ai",
+            "automation",
+            "crm",
+            "utilities",
+            "health",
+            "other"
+          ],
+          "description": "Expense category."
+        },
+        "price": {
+          "type": "number",
+          "description": "Charge amount per billing cycle (0 to 100000)."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "EUR", "MXN", "ARS", "COP", "CLP", "GBP", "BRL"],
+          "description": "ISO 4217 currency code."
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["monthly", "yearly", "quarterly", "weekly"],
+          "description": "Recurring billing frequency."
+        },
+        "billingDay": {
+          "type": "number",
+          "description": "Day of month (1-31) when the charge occurs."
+        },
+        "billingMonth": {
+          "type": "number",
+          "description": "Start/renewal month (1-12) for yearly and quarterly cycles."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Optional label such as card ending digits."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional user notes."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex brand accent color used for fallback monogram tiles."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused"],
+          "description": "Whether the subscription is actively billed."
+        },
+        "paidMonths": {
+          "type": "array",
+          "description": "Bounded list (max 60) of YYYY-MM keys marked as paid."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "serviceKey",
+        "domain",
+        "category",
+        "price",
+        "currency",
+        "billingCycle",
+        "billingDay",
+        "billingMonth",
+        "paymentMethod",
+        "notes",
+        "color",
+        "status",
+        "paidMonths",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "User-scoped display currency, budget target, and theme preference.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owning Firebase Auth user."
+        },
+        "defaultCurrency": {
+          "type": "string",
+          "enum": ["USD", "EUR", "MXN", "ARS", "COP", "CLP", "GBP", "BRL"],
+          "description": "Default currency for summaries and new subscriptions."
+        },
+        "monthlyBudget": {
+          "type": "number",
+          "description": "Optional monthly budget ceiling (0 to 1000000)."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "Preferred UI color theme."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["ownerId", "defaultCurrency", "monthlyBudget", "theme", "updatedAt"]
+    },
+    "SharedSubscription": {
+      "title": "SharedSubscription",
+      "description": "Subscription shared with specific collaborator Google emails.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "sharedWithEmails": {
+          "type": "array",
+          "description": "Bounded list (max 15) of lowercase collaborator email addresses."
+        },
+        "acceptedEmails": {
+          "type": "array",
+          "description": "Bounded list (max 15) of emails that accepted the shared subscription invite."
+        },
+        "declinedEmails": {
+          "type": "array",
+          "description": "Bounded list (max 15) of emails that declined the shared subscription invite."
+        },
+        "memberNames": {
+          "type": "object",
+          "description": "Map of sanitized email key to display name (max 16 entries)."
+        },
+        "memberPaidEntries": {
+          "type": "array",
+          "description": "Bounded list (max 400) of YYYY-MM|email strings tracking individual monthly cuota payments."
+        },
+        "splitCost": {
+          "type": "boolean"
+        },
+        "calendarId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60,
+          "minLength": 1
+        },
+        "serviceKey": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]*$"
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "entertainment",
+            "productivity",
+            "design",
+            "cloud",
+            "music",
+            "ai",
+            "automation",
+            "crm",
+            "utilities",
+            "health",
+            "other"
+          ]
+        },
+        "price": { "type": "number" },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "EUR", "MXN", "ARS", "COP", "CLP", "GBP", "BRL"]
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["monthly", "yearly", "quarterly", "weekly"]
+        },
+        "billingDay": { "type": "number" },
+        "billingMonth": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 50 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "paidMonths": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ownerEmail",
+        "ownerName",
+        "sharedWithEmails",
+        "acceptedEmails",
+        "declinedEmails",
+        "memberNames",
+        "memberPaidEntries",
+        "splitCost",
+        "calendarId",
+        "name",
+        "serviceKey",
+        "domain",
+        "category",
+        "price",
+        "currency",
+        "billingCycle",
+        "billingDay",
+        "billingMonth",
+        "paymentMethod",
+        "notes",
+        "color",
+        "status",
+        "paidMonths",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedCalendar": {
+      "title": "SharedCalendar",
+      "description": "Shared calendar group accessible by owner and invited Google emails.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "ownerName": { "type": "string", "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 200 },
+        "memberEmails": {
+          "type": "array",
+          "description": "Bounded list (max 20) of lowercase member email addresses."
+        },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ownerEmail",
+        "ownerName",
+        "name",
+        "description",
+        "memberEmails",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app notification for shared subscription invites, shared calendar invites, and payment reminders.",
+      "type": "object",
+      "properties": {
+        "recipientEmail": { "type": "string", "maxLength": 120 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderEmail": { "type": "string", "maxLength": 120 },
+        "senderName": { "type": "string", "maxLength": 60 },
+        "type": {
+          "type": "string",
+          "enum": ["subscription_invite", "calendar_invite", "payment_reminder"]
+        },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "maxLength": 60 },
+        "serviceKey": { "type": "string", "maxLength": 40 },
+        "domain": { "type": "string", "maxLength": 120 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "price": { "type": "number" },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "EUR", "MXN", "ARS", "COP", "CLP", "GBP", "BRL"]
+        },
+        "billingDay": { "type": "number" },
+        "splitCost": { "type": "boolean" },
+        "memberCount": { "type": "number" },
+        "message": { "type": "string", "maxLength": 240 },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recipientEmail",
+        "recipientUid",
+        "senderId",
+        "senderEmail",
+        "senderName",
+        "type",
+        "targetId",
+        "targetName",
+        "serviceKey",
+        "domain",
+        "color",
+        "price",
+        "currency",
+        "billingDay",
+        "splitCost",
+        "memberCount",
+        "message",
+        "status",
+        "read",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Strictly non-sensitive payment method alias (bank/wallet name, card type, network, optional last 4 digits ONLY).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "alias": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "institution": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "type": {
+          "type": "string",
+          "enum": ["credit", "debit", "apple_pay", "google_pay", "paypal", "bank_transfer", "other"]
+        },
+        "network": {
+          "type": "string",
+          "enum": ["visa", "mastercard", "amex", "other"]
+        },
+        "last4": {
+          "type": "string",
+          "pattern": "^(\\d{4})?$"
+        },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "alias",
+        "institution",
+        "type",
+        "network",
+        "last4",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartnerOffer": {
+      "title": "PartnerOffer",
+      "description": "Own-ecosystem product or curated affiliate offer managed strictly by the app administrator.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-z0-9\\-]+$" },
+        "kind": { "type": "string", "enum": ["ecosystem", "affiliate"] },
+        "area": { "type": "string", "enum": ["ecosystem", "automation", "ai_productivity", "fintech", "crm_design"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "serviceKey": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9\\-]*$" },
+        "domain": { "type": "string", "maxLength": 120 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "benefit": { "type": "string", "minLength": 1, "maxLength": 70 },
+        "promoCode": { "type": "string", "maxLength": 32 },
+        "ctaLabel": { "type": "string", "minLength": 1, "maxLength": 36 },
+        "destinationUrl": { "type": "string", "minLength": 10, "maxLength": 300, "pattern": "^https://" },
+        "categories": { "type": "array", "description": "Bounded list (max 6) of matching subscription categories." },
+        "matchServiceKeys": { "type": "array", "description": "Bounded list (max 12) of matching brand serviceKeys." },
+        "priority": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug",
+        "kind",
+        "area",
+        "name",
+        "serviceKey",
+        "domain",
+        "color",
+        "tagline",
+        "benefit",
+        "promoCode",
+        "ctaLabel",
+        "destinationUrl",
+        "categories",
+        "matchServiceKeys",
+        "priority",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "PartnerClickEvent": {
+      "title": "PartnerClickEvent",
+      "description": "Zero-PII outbound partner click event for aggregate ecosystem and affiliate conversion tracking.",
+      "type": "object",
+      "properties": {
+        "offerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["ecosystem", "affiliate"] },
+        "placement": { "type": "string", "enum": ["insights", "benefits_hub", "drawer", "wallet", "list"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["offerId", "kind", "placement", "createdAt"]
+    },
+    "CustomBrand": {
+      "title": "CustomBrand",
+      "description": "Admin-verified custom brand catalog entry or logo override with strict https:// image URL.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "domain": { "type": "string", "maxLength": 120 },
+        "logoUrl": { "type": "string", "maxLength": 300, "pattern": "^(https://[a-zA-Z0-9][^\\s<>\"]+)?$" },
+        "category": {
+          "type": "string",
+          "enum": [
+            "entertainment",
+            "productivity",
+            "design",
+            "cloud",
+            "music",
+            "ai",
+            "automation",
+            "crm",
+            "utilities",
+            "health",
+            "other"
+          ]
+        },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "defaultPrice": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "name", "domain", "logoUrl", "category", "color", "defaultPrice", "active", "updatedAt"]
+    },
+    "SubscriptionEvent": {
+      "title": "SubscriptionEvent",
+      "description": "Zero-PII append-only aggregate usage event for top-app commercial analytics and unknown brand admin alerts.",
+      "type": "object",
+      "properties": {
+        "brandKey": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-z0-9\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "domain": { "type": "string", "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "entertainment",
+            "productivity",
+            "design",
+            "cloud",
+            "music",
+            "ai",
+            "automation",
+            "crm",
+            "utilities",
+            "health",
+            "other"
+          ]
+        },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly", "quarterly", "weekly"] },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "MXN", "ARS", "COP", "CLP", "GBP", "BRL"] },
+        "priceMonthly": { "type": "number" },
+        "isUnknownBrand": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandKey", "brandName", "domain", "category", "billingCycle", "currency", "priceMonthly", "isUnknownBrand", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Private recurring subscriptions owned strictly by userId."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Private display and budget preferences owned strictly by userId."
+    },
+    "/users/{userId}/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Strictly private non-sensitive bank/card/wallet aliases owned solely by userId."
+    },
+    "/sharedSubscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/SharedSubscription" },
+      "description": "Subscriptions shared with collaborator Google emails; readable by owner and invited collaborators."
+    },
+    "/sharedCalendars/{calendarId}": {
+      "schema": { "$ref": "#/entities/SharedCalendar" },
+      "description": "Shared calendar groups readable by owner and invited Google emails."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app sharing notifications and reminders readable by sender and recipient Google email."
+    },
+    "/partnerOffers/{offerId}": {
+      "schema": { "$ref": "#/entities/PartnerOffer" },
+      "description": "Publicly readable active own-ecosystem and affiliate offers; writable strictly by app administrator."
+    },
+    "/partnerClicks/{clickId}": {
+      "schema": { "$ref": "#/entities/PartnerClickEvent" },
+      "description": "Append-only zero-PII partner click analytics; creatable by verified users and readable strictly by app administrator."
+    },
+    "/customBrands/{brandKey}": {
+      "schema": { "$ref": "#/entities/CustomBrand" },
+      "description": "Publicly readable active verified brand logos; writable strictly by app administrator."
+    },
+    "/subscriptionEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SubscriptionEvent" },
+      "description": "Append-only zero-PII subscription creation analytics and unknown-app alerts; readable strictly by app administrator."
+    }
+  }
+}

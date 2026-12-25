@@ -1,0 +1,695 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Hardened Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCurrency(val) {
+      return val is string && val in ['USD', 'EUR', 'MXN', 'ARS', 'COP', 'CLP', 'GBP', 'BRL'];
+    }
+
+    function isValidCategory(val) {
+      return val is string && val in [
+        'entertainment',
+        'productivity',
+        'design',
+        'cloud',
+        'music',
+        'ai',
+        'automation',
+        'crm',
+        'utilities',
+        'health',
+        'other'
+      ];
+    }
+
+    function isValidCycle(val) {
+      return val is string && val in ['monthly', 'yearly', 'quarterly', 'weekly'];
+    }
+
+    function isValidStatus(val) {
+      return val is string && val in ['active', 'paused'];
+    }
+
+    function isValidPaidMonths(listVal) {
+      return listVal is list
+        && listVal.size() <= 60
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].matches('^\\d{4}-\\d{2}$')));
+    }
+
+    function isValidSubscription(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'serviceKey', 'domain', 'category',
+          'price', 'currency', 'billingCycle', 'billingDay', 'billingMonth',
+          'paymentMethod', 'notes', 'color', 'status', 'paidMonths',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'serviceKey', 'domain', 'category',
+          'price', 'currency', 'billingCycle', 'billingDay', 'billingMonth',
+          'paymentMethod', 'notes', 'color', 'status', 'paidMonths',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.serviceKey is string && data.serviceKey.size() <= 40 && data.serviceKey.matches('^[a-z0-9\\-]*$')
+        && data.domain is string && data.domain.size() <= 120
+        && isValidCategory(data.category)
+        && data.price is number && data.price >= 0 && data.price <= 100000
+        && isValidCurrency(data.currency)
+        && isValidCycle(data.billingCycle)
+        && data.billingDay is int && data.billingDay >= 1 && data.billingDay <= 31
+        && data.billingMonth is int && data.billingMonth >= 1 && data.billingMonth <= 12
+        && data.paymentMethod is string && data.paymentMethod.size() <= 50
+        && data.notes is string && data.notes.size() <= 300
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && isValidStatus(data.status)
+        && isValidPaidMonths(data.paidMonths)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'defaultCurrency', 'monthlyBudget', 'theme', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'defaultCurrency', 'monthlyBudget', 'theme', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidCurrency(data.defaultCurrency)
+        && data.monthlyBudget is number && data.monthlyBudget >= 0 && data.monthlyBudget <= 1000000
+        && data.theme is string && data.theme in ['light', 'dark']
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // User-scoped Subscriptions
+    // ------------------------------------------------------------------
+    match /users/{userId}/subscriptions/{subscriptionId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(subscriptionId)
+        && (resource == null || existing().ownerId == request.auth.uid);
+
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(subscriptionId)
+        && isValidSubscription(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(subscriptionId)
+        && isValidSubscription(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: toggle paid months
+          incoming().diff(existing()).affectedKeys().hasOnly(['paidMonths', 'updatedAt']) ||
+          // Action: pause / resume
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          // Action: edit subscription details
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'serviceKey', 'domain', 'category', 'price', 'currency',
+            'billingCycle', 'billingDay', 'billingMonth', 'paymentMethod',
+            'notes', 'color', 'status', 'paidMonths', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(subscriptionId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // User-scoped Preferences
+    // ------------------------------------------------------------------
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && isValidId(userId) && prefId == 'general'
+        && (resource == null || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && prefId == 'general'
+        && isValidPreferences(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && prefId == 'general'
+        && isValidPreferences(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'defaultCurrency', 'monthlyBudget', 'theme', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && prefId == 'general'
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // User-scoped Payment Methods (strictly non-sensitive aliases only)
+    // ------------------------------------------------------------------
+    function isValidPaymentMethod(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'alias', 'institution', 'type', 'network', 'last4',
+          'color', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'alias', 'institution', 'type', 'network', 'last4',
+          'color', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.alias is string && data.alias.size() >= 1 && data.alias.size() <= 40
+        && data.institution is string && data.institution.size() >= 1 && data.institution.size() <= 40
+        && data.type is string && data.type in [
+          'credit', 'debit', 'apple_pay', 'google_pay', 'paypal', 'bank_transfer', 'other'
+        ]
+        && data.network is string && data.network in ['visa', 'mastercard', 'amex', 'other']
+        && data.last4 is string && data.last4.size() <= 4 && data.last4.matches('^(\\d{4})?$')
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/paymentMethods/{methodId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(methodId)
+        && (resource == null || existing().ownerId == request.auth.uid);
+
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(methodId)
+        && isValidPaymentMethod(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(methodId)
+        && isValidPaymentMethod(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'alias', 'institution', 'type', 'network', 'last4', 'color', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(methodId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Collaborative Sharing Helpers
+    // ------------------------------------------------------------------
+    function hasVerifiedEmail() {
+      return isVerified() && request.auth.token.email is string && request.auth.token.email.size() >= 5;
+    }
+
+    function callerEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidEmailStr(val) {
+      return val is string
+        && val.size() >= 5
+        && val.size() <= 120
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidEmailList(listVal, maxItems) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || isValidEmailStr(listVal[0]));
+    }
+
+    function isValidMemberPaidEntries(listVal) {
+      return listVal is list
+        && listVal.size() <= 400
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 130));
+    }
+
+    function isValidSharedSubscription(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerEmail', 'ownerName', 'sharedWithEmails',
+          'acceptedEmails', 'declinedEmails', 'memberNames', 'memberPaidEntries',
+          'splitCost', 'calendarId', 'name', 'serviceKey', 'domain',
+          'category', 'price', 'currency', 'billingCycle', 'billingDay',
+          'billingMonth', 'paymentMethod', 'notes', 'color', 'status',
+          'paidMonths', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerEmail', 'ownerName', 'sharedWithEmails',
+          'acceptedEmails', 'declinedEmails', 'memberNames', 'memberPaidEntries',
+          'splitCost', 'calendarId', 'name', 'serviceKey', 'domain',
+          'category', 'price', 'currency', 'billingCycle', 'billingDay',
+          'billingMonth', 'paymentMethod', 'notes', 'color', 'status',
+          'paidMonths', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidEmailStr(data.ownerEmail)
+        && data.ownerName is string && data.ownerName.size() <= 60
+        && isValidEmailList(data.sharedWithEmails, 15)
+        && isValidEmailList(data.acceptedEmails, 15)
+        && isValidEmailList(data.declinedEmails, 15)
+        && data.memberNames is map && data.memberNames.size() <= 16
+        && isValidMemberPaidEntries(data.memberPaidEntries)
+        && data.splitCost is bool
+        && data.calendarId is string && data.calendarId.size() <= 128
+        && (data.calendarId == '' || isValidId(data.calendarId))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.serviceKey is string && data.serviceKey.size() <= 40 && data.serviceKey.matches('^[a-z0-9\\-]*$')
+        && data.domain is string && data.domain.size() <= 120
+        && isValidCategory(data.category)
+        && data.price is number && data.price >= 0 && data.price <= 100000
+        && isValidCurrency(data.currency)
+        && isValidCycle(data.billingCycle)
+        && data.billingDay is int && data.billingDay >= 1 && data.billingDay <= 31
+        && data.billingMonth is int && data.billingMonth >= 1 && data.billingMonth <= 12
+        && data.paymentMethod is string && data.paymentMethod.size() <= 50
+        && data.notes is string && data.notes.size() <= 300
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && isValidStatus(data.status)
+        && isValidPaidMonths(data.paidMonths)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedCalendar(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerEmail', 'ownerName', 'name', 'description',
+          'memberEmails', 'color', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerEmail', 'ownerName', 'name', 'description',
+          'memberEmails', 'color', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidEmailStr(data.ownerEmail)
+        && data.ownerName is string && data.ownerName.size() <= 60
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && data.description is string && data.description.size() <= 200
+        && isValidEmailList(data.memberEmails, 20)
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'recipientEmail', 'recipientUid', 'senderId', 'senderEmail', 'senderName',
+          'type', 'targetId', 'targetName', 'serviceKey', 'domain', 'color',
+          'price', 'currency', 'billingDay', 'splitCost', 'memberCount',
+          'message', 'status', 'read', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'recipientEmail', 'recipientUid', 'senderId', 'senderEmail', 'senderName',
+          'type', 'targetId', 'targetName', 'serviceKey', 'domain', 'color',
+          'price', 'currency', 'billingDay', 'splitCost', 'memberCount',
+          'message', 'status', 'read', 'createdAt', 'updatedAt'
+        ])
+        && isValidEmailStr(data.recipientEmail)
+        && data.recipientUid is string && data.recipientUid.size() <= 128
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+        && isValidEmailStr(data.senderEmail)
+        && data.senderName is string && data.senderName.size() <= 60
+        && data.type is string && data.type in ['subscription_invite', 'calendar_invite', 'payment_reminder']
+        && data.targetId is string && isValidId(data.targetId)
+        && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 60
+        && data.serviceKey is string && data.serviceKey.size() <= 40 && data.serviceKey.matches('^[a-z0-9\\-]*$')
+        && data.domain is string && data.domain.size() <= 120
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.price is number && data.price >= 0 && data.price <= 100000
+        && isValidCurrency(data.currency)
+        && data.billingDay is int && data.billingDay >= 1 && data.billingDay <= 31
+        && data.splitCost is bool
+        && data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 25
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
+        && data.status is string && data.status in ['pending', 'accepted', 'declined']
+        && data.read is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Shared Subscriptions (multi-user via verified Google email)
+    // ------------------------------------------------------------------
+    match /sharedSubscriptions/{subscriptionId} {
+      allow get: if hasVerifiedEmail()
+        && isValidId(subscriptionId)
+        && (existing().ownerId == request.auth.uid || callerEmail() in existing().sharedWithEmails);
+
+      allow list: if hasVerifiedEmail()
+        && (resource.data.ownerId == request.auth.uid || callerEmail() in resource.data.sharedWithEmails);
+
+      allow create: if hasVerifiedEmail()
+        && isValidId(subscriptionId)
+        && isValidSharedSubscription(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().ownerEmail == callerEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasVerifiedEmail()
+        && isValidId(subscriptionId)
+        && isValidSharedSubscription(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Owner can update full subscription details, collaborator list, and quota checks
+          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'ownerName', 'sharedWithEmails', 'acceptedEmails', 'declinedEmails',
+            'memberNames', 'memberPaidEntries', 'splitCost', 'calendarId',
+            'name', 'serviceKey', 'domain', 'category', 'price', 'currency',
+            'billingCycle', 'billingDay', 'billingMonth', 'paymentMethod',
+            'notes', 'color', 'status', 'paidMonths', 'updatedAt'
+          ])) ||
+          // Invited collaborator can accept/decline, update their display name, and toggle cuota status
+          (callerEmail() in existing().sharedWithEmails
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'acceptedEmails', 'declinedEmails', 'memberNames', 'memberPaidEntries', 'paidMonths', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if hasVerifiedEmail()
+        && isValidId(subscriptionId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Shared Calendars (named groups shared with verified Google emails)
+    // ------------------------------------------------------------------
+    match /sharedCalendars/{calendarId} {
+      allow get: if hasVerifiedEmail()
+        && isValidId(calendarId)
+        && (existing().ownerId == request.auth.uid || callerEmail() in existing().memberEmails);
+
+      allow list: if hasVerifiedEmail()
+        && (resource.data.ownerId == request.auth.uid || callerEmail() in resource.data.memberEmails);
+
+      allow create: if hasVerifiedEmail()
+        && isValidId(calendarId)
+        && isValidSharedCalendar(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().ownerEmail == callerEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasVerifiedEmail()
+        && isValidId(calendarId)
+        && isValidSharedCalendar(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerName', 'name', 'description', 'memberEmails', 'color', 'updatedAt'
+        ]);
+
+      allow delete: if hasVerifiedEmail()
+        && isValidId(calendarId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // In-App Notifications (invites & payment reminders)
+    // ------------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if hasVerifiedEmail()
+        && isValidId(notificationId)
+        && (existing().recipientEmail == callerEmail() || existing().senderId == request.auth.uid);
+
+      allow list: if hasVerifiedEmail()
+        && (resource.data.recipientEmail == callerEmail() || resource.data.senderId == request.auth.uid);
+
+      allow create: if hasVerifiedEmail()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().senderEmail == callerEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasVerifiedEmail()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().recipientEmail == existing().recipientEmail
+        && incoming().senderId == existing().senderId
+        && incoming().senderEmail == existing().senderEmail
+        && incoming().type == existing().type
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().recipientEmail == callerEmail()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'read', 'recipientUid', 'updatedAt'])) ||
+          (existing().senderId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']))
+        );
+
+      allow delete: if hasVerifiedEmail()
+        && isValidId(notificationId)
+        && (existing().recipientEmail == callerEmail() || existing().senderId == request.auth.uid);
+    }
+
+    // ------------------------------------------------------------------
+    // Own-Ecosystem & Affiliate Partner Catalog + Zero-PII Click Events
+    // ------------------------------------------------------------------
+    function isAppAdmin() {
+      return hasVerifiedEmail() && callerEmail() == 'etjeb1@gmail.com';
+    }
+
+    function isValidHttpsUrl(val) {
+      return val is string
+        && val.size() >= 10
+        && val.size() <= 300
+        && val.matches('^https://[a-zA-Z0-9][^\\s<>"]+$');
+    }
+
+    function isValidPartnerOffer(data) {
+      return data.keys().hasAll([
+          'slug', 'kind', 'area', 'name', 'serviceKey', 'domain', 'color',
+          'tagline', 'benefit', 'promoCode', 'ctaLabel', 'destinationUrl',
+          'categories', 'matchServiceKeys', 'priority', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'kind', 'area', 'name', 'serviceKey', 'domain', 'color',
+          'tagline', 'benefit', 'promoCode', 'ctaLabel', 'destinationUrl',
+          'categories', 'matchServiceKeys', 'priority', 'active', 'updatedAt'
+        ])
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 40 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.kind is string && data.kind in ['ecosystem', 'affiliate']
+        && data.area is string && data.area in ['ecosystem', 'automation', 'ai_productivity', 'fintech', 'crm_design']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && data.serviceKey is string && data.serviceKey.size() <= 40 && data.serviceKey.matches('^[a-z0-9\\-]*$')
+        && data.domain is string && data.domain.size() <= 120
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.tagline is string && data.tagline.size() >= 1 && data.tagline.size() <= 140
+        && data.benefit is string && data.benefit.size() >= 1 && data.benefit.size() <= 70
+        && data.promoCode is string && data.promoCode.size() <= 32
+        && data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 36
+        && isValidHttpsUrl(data.destinationUrl)
+        && data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 6
+        && isValidCategory(data.categories[0])
+        && data.matchServiceKeys is list && data.matchServiceKeys.size() <= 12
+        && (data.matchServiceKeys.size() == 0 || (data.matchServiceKeys[0] is string && data.matchServiceKeys[0].size() <= 40))
+        && data.priority is int && data.priority >= 0 && data.priority <= 100
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerClick(data) {
+      return data.keys().hasAll(['offerId', 'kind', 'placement', 'createdAt'])
+        && data.keys().hasOnly(['offerId', 'kind', 'placement', 'createdAt'])
+        && data.offerId is string && isValidId(data.offerId)
+        && data.kind is string && data.kind in ['ecosystem', 'affiliate']
+        && data.placement is string && data.placement in ['insights', 'benefits_hub', 'drawer', 'wallet', 'list']
+        && data.createdAt is timestamp;
+    }
+
+    match /partnerOffers/{offerId} {
+      allow get: if isValidId(offerId)
+        && (existing().active == true || isAppAdmin());
+
+      allow list: if resource.data.active == true || isAppAdmin();
+
+      allow create: if isAppAdmin()
+        && isValidId(offerId)
+        && isValidPartnerOffer(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAppAdmin()
+        && isValidId(offerId)
+        && isValidPartnerOffer(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'kind', 'area', 'name', 'serviceKey', 'domain', 'color',
+          'tagline', 'benefit', 'promoCode', 'ctaLabel', 'destinationUrl',
+          'categories', 'matchServiceKeys', 'priority', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isAppAdmin() && isValidId(offerId);
+    }
+
+    match /partnerClicks/{clickId} {
+      allow get: if isAppAdmin() && isValidId(clickId);
+
+      allow list: if isAppAdmin();
+
+      allow create: if isVerified()
+        && isValidId(clickId)
+        && isValidPartnerClick(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Verified Custom Brand Catalog + Zero-PII Commercial Telemetry
+    // ------------------------------------------------------------------
+    function isValidCustomBrand(data, brandKey) {
+      return data.keys().hasAll([
+          'key', 'name', 'domain', 'logoUrl', 'category',
+          'color', 'defaultPrice', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'key', 'name', 'domain', 'logoUrl', 'category',
+          'color', 'defaultPrice', 'active', 'updatedAt'
+        ])
+        && data.key is string && data.key.size() >= 1 && data.key.size() <= 40
+        && data.key.matches('^[a-z0-9\\-]+$')
+        && data.key == brandKey
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && data.domain is string && data.domain.size() <= 120
+        && data.logoUrl is string && data.logoUrl.size() <= 300
+        && (data.logoUrl == '' || isValidHttpsUrl(data.logoUrl))
+        && isValidCategory(data.category)
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.defaultPrice is number && data.defaultPrice >= 0 && data.defaultPrice <= 100000
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionEvent(data) {
+      return data.keys().hasAll([
+          'brandKey', 'brandName', 'domain', 'category',
+          'billingCycle', 'currency', 'priceMonthly', 'isUnknownBrand', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'brandKey', 'brandName', 'domain', 'category',
+          'billingCycle', 'currency', 'priceMonthly', 'isUnknownBrand', 'createdAt'
+        ])
+        && data.brandKey is string && data.brandKey.size() >= 1 && data.brandKey.size() <= 40
+        && data.brandKey.matches('^[a-z0-9\\-]+$')
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 60
+        && data.domain is string && data.domain.size() <= 120
+        && isValidCategory(data.category)
+        && isValidCycle(data.billingCycle)
+        && isValidCurrency(data.currency)
+        && data.priceMonthly is number && data.priceMonthly >= 0 && data.priceMonthly <= 100000
+        && data.isUnknownBrand is bool
+        && data.createdAt is timestamp;
+    }
+
+    match /customBrands/{brandKey} {
+      allow get: if isValidId(brandKey)
+        && (existing().active == true || isAppAdmin());
+
+      allow list: if resource.data.active == true || isAppAdmin();
+
+      allow create: if isAppAdmin()
+        && isValidId(brandKey)
+        && isValidCustomBrand(incoming(), brandKey)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAppAdmin()
+        && isValidId(brandKey)
+        && isValidCustomBrand(incoming(), brandKey)
+        && incoming().key == existing().key
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'domain', 'logoUrl', 'category', 'color', 'defaultPrice', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isAppAdmin() && isValidId(brandKey);
+    }
+
+    match /subscriptionEvents/{eventId} {
+      allow get: if isAppAdmin() && isValidId(eventId);
+
+      allow list: if isAppAdmin();
+
+      allow create: if isVerified()
+        && isValidId(eventId)
+        && isValidSubscriptionEvent(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}
+

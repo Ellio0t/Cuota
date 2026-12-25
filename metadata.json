@@ -1,0 +1,6 @@
+{
+  "name": "Cuota",
+  "description": "Organizador moderno de suscripciones y pagos recurrentes con calendario visual de logos reales, modo claro y oscuro, y sincronización en la nube.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
